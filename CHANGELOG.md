@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.42](https://github.com/jakeklassen/shuttercrab/compare/v0.1.41...v0.1.42) - 2026-12-02
+
+### Fixed
+
+- *(vendor)* recover GPUI's devices after a GPU driver update
+
 ## [0.1.41](https://github.com/jakeklassen/shuttercrab/compare/v0.1.40...v0.1.41) - 2026-11-23
 
 ### Fixed
