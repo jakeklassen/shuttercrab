@@ -68,6 +68,9 @@ pub struct WindowsPlatform {
     /// Flag to instruct the `VSyncProvider` thread to invalidate the directx devices
     /// as resizing them has failed, causing us to have lost at least the render target.
     invalidate_devices: Arc<AtomicBool>,
+    /// Whether the thread that sets `invalidate_devices` when the graphics adapters change (a
+    /// driver update, a GPU added or removed) has been started.
+    watching_adapters: Cell<bool>,
     handle: HWND,
     suspend_resume_notification: RefCell<Option<HPOWERNOTIFY>>,
     power_saving_notification: RefCell<Option<HPOWERNOTIFY>>,
@@ -284,6 +287,7 @@ impl WindowsPlatform {
             has_package_identity: has_package_identity(),
             drop_target_helper,
             invalidate_devices: Arc::new(AtomicBool::new(false)),
+            watching_adapters: Cell::new(false),
             app_identity: RefCell::new(None),
             system_notifications: RefCell::new(SystemNotificationState::new()),
         })
@@ -412,8 +416,77 @@ impl WindowsPlatform {
     fn attach_gpu(&self) -> Result<()> {
         let devices = DirectXDevices::new().context("Creating DirectX devices")?;
         *self.inner.state.directx_devices.borrow_mut() = Some(devices);
+        // The devices were just made: an adapter change seen while headless is already in them.
+        self.invalidate_devices.store(false, Ordering::Release);
+        self.watch_adapter_changes();
         self.begin_vsync_thread();
         Ok(())
+    }
+
+    /// Has the `VSyncProvider` thread recreate the devices whenever the graphics adapters change.
+    ///
+    /// During a driver update the GPU goes away for a moment, and devices recreated then land on
+    /// the Microsoft Basic Render Driver, the only adapter left. When the GPU comes back, that
+    /// device is suspended, but nothing reports it until it is used: the next window would fail
+    /// to open, and open windows would keep drawing in software.
+    fn watch_adapter_changes(&self) {
+        if self.watching_adapters.replace(true) {
+            return;
+        }
+        if let Err(error) = watch_adapters(self.invalidate_devices.clone()) {
+            log::warn!("not watching for graphics adapter changes: {error:#}");
+        }
+    }
+
+    /// Recreates the devices, before a window is opened with them, if they can no longer draw:
+    /// the adapters changed since they were made, or the device was removed (a driver update,
+    /// or the GPU reset). A removed device often says so only once it is used, so without this
+    /// the window would fail to open and only that failure would start the recovery.
+    fn recover_unusable_devices(&self) {
+        let usable = match self.inner.state.directx_devices.borrow().as_ref() {
+            Some(devices) => devices_usable(devices),
+            None => return,
+        };
+        if usable {
+            return;
+        }
+        // The `VSyncProvider` thread holds the old devices: start a new one with the new.
+        if let Some(stop) = self.vsync_stop.borrow_mut().take() {
+            stop.store(true, Ordering::Release);
+        }
+        let recovered = try_to_recover_from_device_lost(|| {
+            DirectXDevices::new().context("Recreating DirectX devices to open a window")
+        });
+        match recovered {
+            Ok(devices) => {
+                log::info!("DirectX devices recreated before opening a window.");
+                *self.inner.state.directx_devices.borrow_mut() = Some(devices.clone());
+                self.invalidate_devices.store(false, Ordering::Release);
+                // Windows already open drew with the old devices too. Sent from this thread, the
+                // messages are handled before `SendMessageW` returns, while `devices` lives.
+                let lparam = LPARAM(&devices as *const DirectXDevices as isize);
+                let validation_number = WPARAM(self.inner.validation_number);
+                for window in self.raw_window_handles.read().iter() {
+                    unsafe {
+                        SendMessageW(
+                            window.as_raw(),
+                            WM_GPUI_GPU_DEVICE_LOST,
+                            Some(validation_number),
+                            Some(lparam),
+                        );
+                        PostMessageW(
+                            Some(window.as_raw()),
+                            WM_GPUI_FORCE_UPDATE_WINDOW,
+                            validation_number,
+                            LPARAM(0),
+                        )
+                        .log_err();
+                    }
+                }
+            }
+            Err(error) => log::error!("{error:#}"),
+        }
+        self.begin_vsync_thread();
     }
 
     /// Stops vsync and releases the DirectX devices. No window may be open.
@@ -753,6 +826,7 @@ impl Platform for WindowsPlatform {
         if !self.is_windowed() {
             return Err(anyhow!("cannot open windows while headless"));
         }
+        self.recover_unusable_devices();
         let window = WindowsWindow::new(handle, options, self.generate_creation_info())?;
         let handle = window.get_raw_handle();
         self.raw_window_handles.write().push(TrackedWindow {
@@ -1738,6 +1812,102 @@ fn load_icon() -> Result<HICON> {
 fn should_auto_hide_scrollbars() -> Result<bool> {
     let ui_settings = UISettings::new()?;
     Ok(ui_settings.AutoHideScrollBars()?)
+}
+
+/// Sets `invalidate` each time Windows reports that the graphics adapters changed, from a thread
+/// that waits for it for as long as the process runs.
+///
+/// In debug builds, `SHUTTERCRAB_TEST_ADAPTERS_CHANGED_MS` reports one change that many
+/// milliseconds after the watch starts, to try the recovery without a driver update.
+fn watch_adapters(invalidate: Arc<AtomicBool>) -> Result<()> {
+    use windows::Win32::Graphics::Dxgi::{
+        CreateDXGIFactory2, DXGI_CREATE_FACTORY_FLAGS, IDXGIFactory7,
+    };
+    use windows::Win32::System::Threading::{CreateEventW, INFINITE, WaitForSingleObject};
+
+    let factory: IDXGIFactory7 = unsafe { CreateDXGIFactory2(DXGI_CREATE_FACTORY_FLAGS(0)) }
+        .context("creating a DXGI factory")?;
+    // Auto-reset: one wake for each change.
+    let event = unsafe { CreateEventW(None, false, false, None) }.context("creating an event")?;
+    if let Err(error) = unsafe { factory.RegisterAdaptersChangedEvent(event) } {
+        unsafe { CloseHandle(event) }.log_err();
+        return Err(error).context("registering for adapter changes");
+    }
+    // `HANDLE` isn't `Send`; the event lives as long as the process, as does the factory, which
+    // the registration belongs to.
+    let raw_event = event.0 as isize;
+    #[cfg(debug_assertions)]
+    if let Some(delay) = std::env::var("SHUTTERCRAB_TEST_ADAPTERS_CHANGED_MS")
+        .ok()
+        .and_then(|ms| ms.parse().ok())
+    {
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(delay));
+            log::info!("test: reporting a graphics adapter change");
+            let event = HANDLE(raw_event as *mut std::ffi::c_void);
+            unsafe { windows::Win32::System::Threading::SetEvent(event) }.log_err();
+        });
+    }
+    std::thread::Builder::new()
+        .name("AdapterWatch".to_owned())
+        .spawn(move || {
+            let _factory = factory;
+            let event = HANDLE(raw_event as *mut std::ffi::c_void);
+            while unsafe { WaitForSingleObject(event, INFINITE) } == WAIT_OBJECT_0 {
+                log::info!("the graphics adapters changed; recreating the DirectX devices");
+                invalidate.store(true, Ordering::Release);
+            }
+        })
+        .context("starting the adapter watch thread")?;
+    Ok(())
+}
+
+/// Whether `devices` can still draw: made with the adapters there are now, and their device not
+/// removed. Making a tiny texture is what makes a removed device report it.
+///
+/// In debug builds, `SHUTTERCRAB_TEST_STALE_DEVICES` makes the first check fail, to try the
+/// recovery without a driver update.
+fn devices_usable(devices: &DirectXDevices) -> bool {
+    use windows::Win32::Graphics::Direct3D11::{
+        D3D11_BIND_SHADER_RESOURCE, D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT, ID3D11Texture2D,
+    };
+    use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SAMPLE_DESC};
+
+    #[cfg(debug_assertions)]
+    {
+        static TESTED: AtomicBool = AtomicBool::new(false);
+        if std::env::var_os("SHUTTERCRAB_TEST_STALE_DEVICES").is_some()
+            && !TESTED.swap(true, Ordering::Relaxed)
+        {
+            log::info!("test: treating the DirectX devices as unusable");
+            return false;
+        }
+    }
+    if !unsafe { devices.dxgi_factory.IsCurrent() }.as_bool() {
+        log::info!("the graphics adapters changed since the DirectX devices were made");
+        return false;
+    }
+    let desc = D3D11_TEXTURE2D_DESC {
+        Width: 1,
+        Height: 1,
+        MipLevels: 1,
+        ArraySize: 1,
+        Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+        SampleDesc: DXGI_SAMPLE_DESC {
+            Count: 1,
+            Quality: 0,
+        },
+        Usage: D3D11_USAGE_DEFAULT,
+        BindFlags: D3D11_BIND_SHADER_RESOURCE.0 as u32,
+        CPUAccessFlags: 0,
+        MiscFlags: 0,
+    };
+    let mut probe: Option<ID3D11Texture2D> = None;
+    if let Err(error) = unsafe { devices.device.CreateTexture2D(&desc, None, Some(&mut probe)) } {
+        log::warn!("the DirectX device can't make a texture: {error}");
+        return false;
+    }
+    !check_device_lost(&devices.device)
 }
 
 fn check_device_lost(device: &ID3D11Device) -> bool {
