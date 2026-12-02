@@ -3,7 +3,7 @@
 This is `gpui-pre-windows` 0.3.14 as published on crates.io (GPUI's Windows
 platform layer, from [longbridge/gpui-kit](https://github.com/longbridge/gpui-kit),
 Apache-2.0, see `LICENSE-APACHE`), used through `[patch.crates-io]` in the
-workspace `Cargo.toml`, with four changes.
+workspace `Cargo.toml`, with five changes.
 
 Up to 0.3.12 there was a fifth: the path intermediate textures (one
 window-sized, one window-sized and 4× multisampled, about 166 MB for a
@@ -74,6 +74,31 @@ Why: a destroyed window leaves the list of windows only when the
 in between. Upstream logged "Invalid window handle. (0x80070578)" as an
 error after every selection overlay closed, which is harmless but buried
 real errors. Upstream could take this as it is.
+
+## Recovering after a GPU driver update
+
+`src/platform.rs`: once windowed, `watch_adapters` registers for
+`IDXGIFactory7::RegisterAdaptersChangedEvent` and, on each change, sets
+`invalidate_devices`, so the `VSyncProvider` thread recreates the devices on
+the adapter that's there now. Before a window opens, `open_window` calls
+`recover_unusable_devices`, which recreates the devices on the platform
+thread if `devices_usable` finds them stale (`IDXGIFactory::IsCurrent` is
+false, or making a 1×1 texture fails), sends the new ones to the open
+windows, and starts a new `VSyncProvider` thread with them.
+
+Why: during a driver update the GPU goes away for a moment, and devices
+recreated then land on the Microsoft Basic Render Driver. When the GPU came
+back, that device was suspended, but it said so only once used: the next
+selection overlay failed to open ("Could not open a window: ... The GPU
+device instance has been suspended", 0x887A0005), and only that failure set
+off the recovery, so a second try worked. Seen after NVIDIA driver updates
+on 2026-11-29 and 2026-12-01. The upstream report is drafted in
+`docs/upstream/gpui-device-recovery-after-driver-update.md`.
+
+In debug builds two variables try it without a driver update:
+`SHUTTERCRAB_TEST_ADAPTERS_CHANGED_MS` reports one adapter change that many
+milliseconds after start, and `SHUTTERCRAB_TEST_STALE_DEVICES` makes the
+first check before a window opens fail.
 
 ## Updating
 
