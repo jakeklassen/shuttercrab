@@ -18,7 +18,7 @@ shuttercrab-types = { path = "../shuttercrab-types" }
 
 [target.'cfg(windows)'.dependencies]
 # The COM `implement` macro refers to windows-core by name.
-windows-core = "0.62"
+windows-core = "0.101"
 # Sound capture and playback through WASAPI.
 wasapi = "0.27"
 # A live stream's sound: the reference libopus, built from source.
@@ -27,7 +27,7 @@ opus-head-sys = { version = "0.3.3", default-features = false }
 # 0.62 is the version GPUI's Windows backend uses, so Direct3D objects can be
 # shared with it in later milestones.
 [target.'cfg(windows)'.dependencies.windows]
-version = "0.62"
+version = "0.101"
 features = [
   "Foundation",
   "Graphics",
