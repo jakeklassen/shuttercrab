@@ -16,7 +16,7 @@ shuttercrab-capture = { path = "../shuttercrab-capture" }
 shuttercrab-connect = { path = "../shuttercrab-connect" }
 
 [target.'cfg(windows)'.dependencies.windows]
-version = "0.62"
+version = "0.101"
 features = [
   "Win32_Foundation",
   "Win32_Graphics_Direct2D",
