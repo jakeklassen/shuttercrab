@@ -373,7 +373,8 @@ fn show_thumbnail(state: Rc<State>, pending: PendingThumbnail, cx: &mut AsyncApp
         let drag_picture = thumbnail::soften(&picture, thumbnail::DRAG_LOOK);
         let opened = popup::open(&monitor, rect, Activation::Never, cx, move |_, cx| {
             cx.new(|cx| Thumbnail::new(image, seconds, cx))
-        });
+        })
+        .await;
         let (card, mut events) = match opened {
             Ok(opened) => opened,
             Err(e) => {

@@ -53,7 +53,7 @@ pub(super) const CONTROLS_GAP: f32 = 12.0;
 /// stream's, at `stream` quality, if given. If Windows cannot exclude them
 /// and they would cover the region, they are not shown (PRD §16); the
 /// hotkey and the tray still stop the recording.
-pub(super) fn open_controls(
+pub(super) async fn open_controls(
     info: &MonitorInfo,
     region: Option<PhysicalRect>,
     clock: Rc<Cell<Clock>>,
@@ -94,7 +94,8 @@ pub(super) fn open_controls(
         });
         slot.replace(Some(bar.clone()));
         bar
-    });
+    })
+    .await;
     let (popup, requests) = match opened {
         Ok(opened) => opened,
         Err(e) => {

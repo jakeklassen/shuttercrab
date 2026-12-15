@@ -45,6 +45,7 @@ pub(super) async fn open_watch_box(
     let (popup, mut events) = popup::open(&info, rect, Activation::Take, cx, move |window, cx| {
         cx.new(|cx| WatchBox::new(on_clipboard, window, cx))
     })
+    .await
     .map_err(|e| Failure::new("Could not open the Watch box.", e))?;
     if let Some(os_window) = popup.os_window() {
         platform_window::round_corners(os_window);

@@ -56,6 +56,7 @@ pub(super) async fn capture_bar(
         cx,
         move |window, cx| cx.new(|cx| CaptureBar::new(target, window, cx).with_mode(mode)),
     )
+    .await
     .map_err(|e| Failure::new("Could not open the Capture Bar.", e))?;
     if let Some(os_window) = bar.os_window() {
         platform_window::round_corners(os_window);
@@ -267,11 +268,9 @@ pub(super) async fn select(
     let frozen = pressed.elapsed();
     let mode = Rc::new(Cell::new(mode));
     let snap = state.settings.borrow().snap_to_windows;
-    let open = |frame: &Frozen, activation, cx: &mut AsyncApp| {
-        open_overlay(frame, mode.clone(), choosing, snap, activation, cx)
-    };
     let first = Frozen::new(first);
-    let (popup, outcome) = open(&first, Activation::Take, cx)?;
+    let (popup, outcome) =
+        open_overlay(&first, mode.clone(), choosing, snap, Activation::Take, cx).await?;
     log::info!(
         "overlay up {} ms after the request (freeze {} ms)",
         pressed.elapsed().as_millis(),
@@ -304,7 +303,16 @@ pub(super) async fn select(
                 continue;
             }
         };
-        match open(&frame, Activation::OnClick, cx) {
+        match open_overlay(
+            &frame,
+            mode.clone(),
+            choosing,
+            snap,
+            Activation::OnClick,
+            cx,
+        )
+        .await
+        {
             Ok((popup, outcome)) => {
                 events.push(tagged(frames.len(), outcome));
                 popups.push(popup);
@@ -339,7 +347,7 @@ pub(super) async fn select(
 
 /// Open the selection overlay over `frame`, sharing `mode` with the other
 /// monitors' overlays.
-fn open_overlay(
+async fn open_overlay(
     frozen: &Frozen,
     mode: Rc<Cell<Mode>>,
     choosing: Choosing,
@@ -363,6 +371,7 @@ fn open_overlay(
             }
         })
     })
+    .await
     .map_err(|e| Failure::new("Could not open the selection screen.", e))?;
     // A screenshot's own screen is frozen before the overlay appears, but a
     // recording may be running (PRD §13.5), or about to start as it goes.

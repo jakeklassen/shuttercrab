@@ -469,7 +469,8 @@ async fn count_down(
         let countdown = cx.new(|cx| Countdown::new(seconds, window, cx));
         view.replace(Some(countdown.clone()));
         countdown
-    });
+    })
+    .await;
     let (popup, mut events) = match opened {
         Ok(opened) => opened,
         Err(e) => {
