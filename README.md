@@ -160,5 +160,5 @@ folder before starting it.
 ## Licence
 
 Shuttercrab is licensed under either of [MIT](LICENSE-MIT) or
-[Apache-2.0](LICENSE-APACHE), at your option. The patched copy of GPUI's
-Windows layer in `vendor/gpui-pre-windows` keeps its own Apache-2.0 licence.
+[Apache-2.0](LICENSE-APACHE), at your option. The patched copies of GPUI's
+Windows layer and renderer in `vendor/` keep their own Apache-2.0 licence.

@@ -60,6 +60,12 @@ pub struct WindowsPlatform {
     initial_windowing: RefCell<Option<WindowingRequest>>,
     /// Set to stop the current `VSyncProvider` thread, which runs while windowed.
     vsync_stop: RefCell<Option<Arc<AtomicBool>>>,
+    /// Shuttercrab: the current session's flag that has the `VSyncProvider` thread recreate the
+    /// devices, which the adapter watch sets when the graphics adapters change. Empty while
+    /// headless.
+    adapter_watch_target: Arc<parking_lot::Mutex<Option<Arc<AtomicBool>>>>,
+    /// Shuttercrab: whether the adapter watch thread has been started.
+    watching_adapters: Cell<bool>,
     // The below members will never change throughout the entire lifecycle of the app.
     /// Created with `headless()`: never windowed, and without a real text system.
     headless: bool,
@@ -278,6 +284,8 @@ impl WindowsPlatform {
             raw_window_handles,
             initial_windowing: RefCell::new(None),
             vsync_stop: RefCell::new(None),
+            adapter_watch_target: Arc::default(),
+            watching_adapters: Cell::new(false),
             headless,
             icon,
             background_executor,
@@ -425,9 +433,23 @@ impl WindowsPlatform {
 
     fn attach_gpu(&self) -> Result<()> {
         let graphics = GraphicsSession::new(self.disable_direct_composition)?;
+        let device_monitor = self.device_monitor(&graphics);
+        #[cfg(feature = "d3d11")]
+        self.watch_adapter_changes(&graphics);
+        *self.inner.state.graphics.borrow_mut() = Some(graphics);
+        self.begin_vsync_thread(device_monitor);
+        Ok(())
+    }
+
+    /// Shuttercrab: split out of `attach_gpu`, so `recover_unusable_devices` can start a new
+    /// `VSyncProvider` thread for the devices it makes.
+    fn device_monitor(
+        &self,
+        graphics: &GraphicsSession,
+    ) -> impl FnMut() -> Result<()> + Send + 'static {
         let platform_window: SafeHwnd = self.handle.into();
         let validation_number = WPARAM(self.inner.validation_number);
-        let device_monitor = graphics.device_monitor(move |recovered| {
+        graphics.device_monitor(move |recovered| {
             // The UI thread must finish installing this borrowed snapshot before the
             // monitor resumes. Posting the pointer instead would outlive the borrow.
             unsafe {
@@ -447,10 +469,79 @@ impl WindowsPlatform {
                     None,
                 );
             }
+        })
+    }
+
+    /// Shuttercrab: has the `VSyncProvider` thread recreate `graphics`' devices whenever the
+    /// graphics adapters change.
+    ///
+    /// During a driver update the GPU goes away for a moment, and devices recreated then land on
+    /// the Microsoft Basic Render Driver, the only adapter left. When the GPU comes back, that
+    /// device is suspended, but nothing reports it until it is used: the next window would fail
+    /// to open, and open windows would keep drawing in software.
+    #[cfg(feature = "d3d11")]
+    fn watch_adapter_changes(&self, graphics: &GraphicsSession) {
+        *self.adapter_watch_target.lock() = Some(graphics.invalidation());
+        if self.watching_adapters.replace(true) {
+            return;
+        }
+        let target = self.adapter_watch_target.clone();
+        let watching = crate::graphics::watch_adapter_changes(move || {
+            if let Some(invalidate) = target.lock().as_ref() {
+                invalidate.store(true, Ordering::Release);
+            }
         });
-        *self.inner.state.graphics.borrow_mut() = Some(graphics);
+        if let Err(error) = watching {
+            log::warn!("not watching for graphics adapter changes: {error:#}");
+        }
+    }
+
+    /// Shuttercrab: recreates the devices, before a window is opened with them, if they can no
+    /// longer draw: the adapters changed since they were made, or the device was removed (a
+    /// driver update, or the GPU reset). A removed device often says so only once it is used, so
+    /// without this the window would fail to open and only that failure would start the recovery.
+    #[cfg(feature = "d3d11")]
+    fn recover_unusable_devices(&self) {
+        let Some(graphics) = self.inner.state.graphics.borrow().clone() else {
+            return;
+        };
+        if graphics.devices_usable() {
+            return;
+        }
+        // The `VSyncProvider` thread watches the old devices: start a new one for the new.
+        if let Some(stop) = self.vsync_stop.borrow_mut().take() {
+            stop.store(true, Ordering::Release);
+        }
+        let graphics = match graphics.recovered() {
+            Ok(recovered) => {
+                log::info!("DirectX devices recreated before opening a window.");
+                // Install them and hand them to the windows already open, as the device monitor
+                // does. Sent from this thread, the messages are handled before `SendMessageW`
+                // returns, while `recovered` lives.
+                let validation_number = WPARAM(self.inner.validation_number);
+                unsafe {
+                    SendMessageW(
+                        self.handle,
+                        WM_GPUI_GPU_DEVICE_LOST,
+                        Some(validation_number),
+                        Some(LPARAM(std::ptr::from_ref(&recovered) as isize)),
+                    );
+                    SendMessageW(
+                        self.handle,
+                        WM_GPUI_FORCE_UPDATE_WINDOW,
+                        Some(validation_number),
+                        None,
+                    );
+                }
+                recovered
+            }
+            Err(error) => {
+                log::error!("{error:#}");
+                graphics
+            }
+        };
+        let device_monitor = self.device_monitor(&graphics);
         self.begin_vsync_thread(device_monitor);
-        Ok(())
     }
 
     /// Stops vsync and releases the graphics session. No window may be open.
@@ -460,6 +551,8 @@ impl WindowsPlatform {
             // next vsync, and drops its reference to the devices then.
             stop.store(true, Ordering::Release);
         }
+        // Shuttercrab: no session for the adapter watch to invalidate.
+        self.adapter_watch_target.lock().take();
         self.inner.state.graphics.borrow_mut().take();
     }
 
@@ -777,6 +870,8 @@ impl Platform for WindowsPlatform {
         handle: AnyWindowHandle,
         options: WindowParams,
     ) -> Result<Box<dyn PlatformWindow>> {
+        #[cfg(feature = "d3d11")]
+        self.recover_unusable_devices();
         let window = WindowsWindow::new(handle, options, self.generate_creation_info()?)?;
         let handle = window.get_raw_handle();
         self.raw_window_handles.write().push(TrackedWindow {
