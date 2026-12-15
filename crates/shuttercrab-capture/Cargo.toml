@@ -9,13 +9,17 @@ license.workspace = true
 
 [dependencies]
 anyhow = "1"
-futures = "0.3"
-log = "0.4"
 png = "0.18"
-serde_json = "1"
 shuttercrab-types = { path = "../shuttercrab-types" }
 
+# The platforms capture runs on.
+[target.'cfg(any(windows, target_os = "linux"))'.dependencies]
+futures = "0.3"
+log = "0.4"
+
 [target.'cfg(windows)'.dependencies]
+# The monitors' colour details, as JSON.
+serde_json = "1"
 # The COM `implement` macro refers to windows-core by name.
 windows-core = "0.62"
 # Sound capture and playback through WASAPI.
