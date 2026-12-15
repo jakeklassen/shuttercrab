@@ -13,6 +13,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - *(connect)* use aws-lc-rs for post-quantum key exchange
 
+### Fixed
+
+- *(deps)* update GPUI Kit to 1.0, on Zed's official GPUI 0.3.0
+- *(vendor)* trim graphics memory a moment after windows close
+- *(deps)* update wasapi to 0.28
+
 ## [0.1.42](https://github.com/jakeklassen/shuttercrab/compare/v0.1.41...v0.1.42) - 2026-12-02
 
 ### Fixed
