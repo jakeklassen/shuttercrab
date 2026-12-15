@@ -55,7 +55,12 @@ fn draw(hand: Hand, side: u32) -> Option<Vec<u8>> {
         let lines = svg
             .replace("currentColor", color)
             .replace("stroke-width=\"2\"", &format!("stroke-width=\"{width}\""));
-        let tree = resvg::usvg::Tree::from_str(&lines, &resvg::usvg::Options::default()).ok()?;
+        let tree = resvg::usvg::Tree::from_str(
+            &lines,
+            &resvg::usvg::Options::default(),
+            &resvg::usvg::Resolvers::default(),
+        )
+        .ok()?;
         resvg::render(&tree, place, &mut pixmap.as_mut());
     }
     Some(

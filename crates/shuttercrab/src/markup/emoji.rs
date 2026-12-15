@@ -108,8 +108,12 @@ impl Emoji {
     }
 
     fn tree(self) -> resvg::usvg::Tree {
-        resvg::usvg::Tree::from_data(self.svg(), &resvg::usvg::Options::default())
-            .expect("the emoji art is valid SVG")
+        resvg::usvg::Tree::from_data(
+            self.svg(),
+            &resvg::usvg::Options::default(),
+            &resvg::usvg::Resolvers::default(),
+        )
+        .expect("the emoji art is valid SVG")
     }
 }
 
