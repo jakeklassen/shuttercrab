@@ -9,11 +9,14 @@ license.workspace = true
 
 [dependencies]
 anyhow = "1"
-futures = "0.3"
 log = "0.4"
 serde = { version = "1", features = ["derive"] }
 shuttercrab-capture = { path = "../shuttercrab-capture" }
 shuttercrab-connect = { path = "../shuttercrab-connect" }
+
+# Streaming runs on Windows only, so far.
+[target.'cfg(windows)'.dependencies]
+futures = "0.3"
 
 [target.'cfg(windows)'.dependencies.windows]
 version = "0.62"
