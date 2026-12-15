@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.43](https://github.com/jakeklassen/shuttercrab/compare/v0.1.42...v0.1.43) - 2026-12-15
+
+### Added
+
+- *(connect)* use aws-lc-rs for post-quantum key exchange
+
 ## [0.1.42](https://github.com/jakeklassen/shuttercrab/compare/v0.1.41...v0.1.42) - 2026-12-02
 
 ### Fixed
