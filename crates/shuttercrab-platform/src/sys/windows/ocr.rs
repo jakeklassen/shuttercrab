@@ -26,8 +26,8 @@ pub fn languages() -> Result<Vec<OcrLanguage>> {
         .into_iter()
         .map(|language| {
             Ok(OcrLanguage {
-                tag: language.LanguageTag()?.to_string(),
-                name: language.DisplayName()?.to_string(),
+                tag: language.LanguageTag()?.to_string_lossy(),
+                name: language.DisplayName()?.to_string_lossy(),
             })
         })
         .collect()
@@ -78,7 +78,10 @@ pub fn read(
         .map(|line| line_of(&line, by as f32))
         .collect::<Result<_>>()?;
     Ok(Text {
-        language: engine.RecognizerLanguage()?.LanguageTag()?.to_string(),
+        language: engine
+            .RecognizerLanguage()?
+            .LanguageTag()?
+            .to_string_lossy(),
         // Null when the engine could not tell.
         angle: result.TextAngle().and_then(|angle| angle.Value()).ok(),
         lines,
@@ -182,7 +185,7 @@ fn line_of(line: &OcrLine, by: f32) -> Result<Line> {
         .map(|word| {
             let rect = word.BoundingRect()?;
             Ok(Word {
-                text: word.Text()?.to_string(),
+                text: word.Text()?.to_string_lossy(),
                 rect: Rect {
                     x: rect.X / by,
                     y: rect.Y / by,
@@ -193,7 +196,7 @@ fn line_of(line: &OcrLine, by: f32) -> Result<Line> {
         })
         .collect::<Result<_>>()?;
     Ok(Line {
-        text: line.Text()?.to_string(),
+        text: line.Text()?.to_string_lossy(),
         words,
     })
 }

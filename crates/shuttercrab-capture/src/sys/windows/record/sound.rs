@@ -341,7 +341,7 @@ fn device_client(source: Source, device: &Device) -> Result<AudioClient> {
 /// A client for what process `id` and the processes it started play
 /// (Windows 10 2004 and later): Windows hands it over asynchronously. Made
 /// here, not by `wasapi`, to give up after 5 s rather than wait forever.
-fn process_client(id: u32) -> Result<IAudioClient> {
+fn process_client(id: u32) -> Result<wasapi::IAudioClient> {
     // SAFETY: `PROPVARIANT::default()` is zeroed, so its inner struct is
     // the union's live field to fill in. The blob points at `params`,
     // which outlives the ActivateAudioInterfaceAsync call; an [in]
@@ -387,9 +387,15 @@ fn process_client(id: u32) -> Result<IAudioClient> {
         result
             .ok()
             .context("Windows would not give the app's sound")?;
-        Ok(client
+        let client = client
             .context("no sound client for the app")?
-            .cast::<IAudioClient>()?)
+            .cast::<IAudioClient>()?;
+        // `wasapi` takes the client as its own `windows` version's type.
+        // Both are `#[repr(transparent)]` wrappers of one owned COM pointer,
+        // so this hands that reference over as it is.
+        Ok(std::mem::transmute::<IAudioClient, wasapi::IAudioClient>(
+            client,
+        ))
     }
 }
 
@@ -517,6 +523,16 @@ mod tests {
     /// A tenth of a second of one sample value, both channels.
     fn tone(value: i16) -> Vec<i16> {
         vec![value; TENTH * usize::from(CHANNELS)]
+    }
+
+    /// An app's sound client, made here, starts capturing through `wasapi`.
+    #[test]
+    #[ignore = "opens the sound system: run by hand"]
+    fn an_apps_sound_can_be_captured() {
+        let _com = ComApartment::multithreaded();
+        if let Err(e) = Stream::open(Source::System, &Device::Process(std::process::id())) {
+            panic!("{e:#}");
+        }
     }
 
     #[test]

@@ -18,11 +18,11 @@ shuttercrab-types = { path = "../shuttercrab-types" }
 
 [target.'cfg(windows)'.dependencies]
 # The COM `implement` macro refers to windows-core by name.
-windows-core = "0.62"
-windows-registry = "0.6"
+windows-core = "0.101"
+windows-registry = "0.101"
 
 [target.'cfg(windows)'.dependencies.windows]
-version = "0.62"
+version = "0.101"
 features = [
   "Foundation",
   "Foundation_Collections",
