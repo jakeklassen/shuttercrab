@@ -7,7 +7,8 @@ rust-version.workspace = true
 publish.workspace = true
 license.workspace = true
 
-[dependencies]
+# A Windows tool: elsewhere its main only says so.
+[target.'cfg(windows)'.dependencies]
 anyhow = "1"
 shuttercrab-capture = { path = "../shuttercrab-capture" }
 shuttercrab-stream = { path = "../shuttercrab-stream" }
