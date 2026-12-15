@@ -56,6 +56,15 @@ struct MediaSink {
     clock: Mutex<Option<IMFPresentationClock>>,
 }
 
+// SAFETY: the sink writer calls a sink from its own worker threads, so
+// `#[implement]` needs it shareable. Since windows-rs 0.101, Win32
+// interfaces don't say they are; the ones held here are Media Foundation
+// objects, which are free-threaded (windows-rs 0.62 treated them so), and
+// what changes is behind mutexes.
+unsafe impl Send for MediaSink {}
+// SAFETY: see `Send` above.
+unsafe impl Sync for MediaSink {}
+
 impl MediaSink_Impl {
     /// Every stream sink is told `event`, and then asked for a sample if
     /// it is starting.
@@ -187,6 +196,12 @@ struct StreamSink {
     sink: Mutex<Option<IMFMediaSink>>,
     out: LiveSink,
 }
+
+// SAFETY: as for `MediaSink`: Media Foundation's media types, event queues
+// and sinks are free-threaded, and what changes is behind mutexes.
+unsafe impl Send for StreamSink {}
+// SAFETY: see `Send` above.
+unsafe impl Sync for StreamSink {}
 
 impl StreamSink {
     fn create(

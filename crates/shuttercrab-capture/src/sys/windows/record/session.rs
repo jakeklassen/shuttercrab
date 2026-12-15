@@ -484,7 +484,7 @@ impl Session {
                 continue;
             }
             self.follow_window(&frame)?;
-            let captured = frame.SystemRelativeTime()?.Duration;
+            let captured = frame.SystemRelativeTime()?.duration;
             if timeline.is_paused() {
                 frame.Close()?;
                 continue;
