@@ -10,7 +10,6 @@ license.workspace = true
 [dependencies]
 anyhow = "1"
 futures = "0.3"
-half = "2.7"
 log = "0.4"
 png = "0.18"
 serde_json = "1"
@@ -66,6 +65,10 @@ x11rb = { version = "0.14", features = ["randr", "resource_manager", "xfixes"] }
 # Recording: H.264 in an MP4, through the GStreamer the desktop has.
 gstreamer = "0.25.4"
 gstreamer-app = "0.25.2"
+
+[dev-dependencies]
+# FP16, to check that SDR codes stored at half precision stay on the grid.
+half = "2.7"
 
 [lints]
 workspace = true
