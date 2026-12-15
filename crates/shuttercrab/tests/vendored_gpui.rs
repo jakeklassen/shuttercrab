@@ -1,11 +1,16 @@
-//! Shuttercrab builds against its own copy of GPUI's Windows layer
-//! (`vendor/gpui-pre-windows`, see its `SHUTTERCRAB.md`). When GPUI moves to a
-//! newer `gpui-pre-windows` than the copy, Cargo only warns that the patch is
-//! unused and quietly builds the unpatched crate from crates.io instead, so
-//! every fix in the copy would be lost with the build still passing. These
-//! tests fail in that case: update the copy as `SHUTTERCRAB.md` describes.
+//! Shuttercrab builds against its own copies of GPUI's Windows layer and its
+//! Direct3D renderer (`vendor/gpui_platform_windows` and
+//! `vendor/gpui_renderer_d3d11`, see `vendor/gpui_platform_windows/SHUTTERCRAB.md`).
+//! When GPUI moves to newer crates than the copies, Cargo only warns that a
+//! patch is unused and quietly builds the unpatched crate from crates.io
+//! instead, so every fix in the copy would be lost with the build still
+//! passing. These tests fail in that case: update the copies as
+//! `SHUTTERCRAB.md` describes.
 
 use std::path::Path;
+
+/// The crates Shuttercrab carries a copy of, under `vendor/`.
+const VENDORED: [&str; 2] = ["gpui_platform_windows", "gpui_renderer_d3d11"];
 
 fn workspace_file(name: &str) -> String {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -14,14 +19,15 @@ fn workspace_file(name: &str) -> String {
     std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("reading {}: {e}", path.display()))
 }
 
-/// The lockfile's entry for `gpui-pre-windows`: the lines after its name,
-/// up to the next package.
-fn locked_gpui_pre_windows(lock: &str) -> Vec<&str> {
+/// The lockfile's entry for `name`: the lines after its name, up to the next
+/// package.
+fn locked<'a>(lock: &'a str, name: &str) -> Vec<&'a str> {
     let mut lines = lock.lines();
+    let heading = format!(r#"name = "{name}""#);
     lines
         .by_ref()
-        .find(|line| *line == r#"name = "gpui-pre-windows""#)
-        .expect("Cargo.lock has no gpui-pre-windows");
+        .find(|line| *line == heading)
+        .unwrap_or_else(|| panic!("Cargo.lock has no {name}"));
     lines.take_while(|line| !line.is_empty()).collect()
 }
 
@@ -31,31 +37,33 @@ fn no_patch_goes_unused() {
     assert!(
         !lock.contains("[[patch.unused]]"),
         "a [patch.crates-io] entry is unused (see [[patch.unused]] in Cargo.lock); \
-         update vendor/gpui-pre-windows as its SHUTTERCRAB.md describes"
+         update the copies in vendor/ as vendor/gpui_platform_windows/SHUTTERCRAB.md describes"
     );
 }
 
 #[test]
-fn gpui_pre_windows_is_the_vendored_copy() {
+fn gpui_windows_crates_are_the_vendored_copies() {
     let lock = workspace_file("Cargo.lock");
-    let entry = locked_gpui_pre_windows(&lock);
-    assert!(
-        !entry.iter().any(|line| line.starts_with("source = ")),
-        "gpui-pre-windows comes from a registry, not vendor/gpui-pre-windows; \
-         update the copy as its SHUTTERCRAB.md describes"
-    );
+    for name in VENDORED {
+        let entry = locked(&lock, name);
+        assert!(
+            !entry.iter().any(|line| line.starts_with("source = ")),
+            "{name} comes from a registry, not vendor/{name}; \
+             update the copy as vendor/gpui_platform_windows/SHUTTERCRAB.md describes"
+        );
 
-    let manifest = workspace_file("vendor/gpui-pre-windows/Cargo.toml");
-    let vendored = manifest
-        .lines()
-        .find_map(|line| line.strip_prefix("version = "))
-        .expect("vendor/gpui-pre-windows/Cargo.toml has no version");
-    let locked = entry
-        .iter()
-        .find_map(|line| line.strip_prefix("version = "))
-        .expect("Cargo.lock's gpui-pre-windows has no version");
-    assert_eq!(
-        locked, vendored,
-        "Cargo.lock and the vendored copy disagree on the version"
-    );
+        let manifest = workspace_file(&format!("vendor/{name}/Cargo.toml"));
+        let vendored = manifest
+            .lines()
+            .find_map(|line| line.strip_prefix("version = "))
+            .unwrap_or_else(|| panic!("vendor/{name}/Cargo.toml has no version"));
+        let locked = entry
+            .iter()
+            .find_map(|line| line.strip_prefix("version = "))
+            .unwrap_or_else(|| panic!("Cargo.lock's {name} has no version"));
+        assert_eq!(
+            locked, vendored,
+            "Cargo.lock and vendor/{name} disagree on the version"
+        );
+    }
 }

@@ -68,7 +68,7 @@ impl Popup {
 /// `monitor`, with the view `build` makes, taking the keyboard as
 /// `activation` says. Returns the popup
 /// and the events the view emits.
-pub fn open<V, E>(
+pub async fn open<V, E>(
     monitor: &MonitorInfo,
     rect: PhysicalRect,
     activation: Activation,
@@ -112,6 +112,7 @@ where
             .detach();
             view
         })
+        .await
         .map_err(|e| format!("Could not open a window: {e:#}"))?;
     // Place the window outside GPUI's update: moving it calls GPUI back,
     // which fails ("RefCell already borrowed") while the app is borrowed,

@@ -31,13 +31,12 @@ undocumented_unsafe_blocks = "warn"
 # Debug builds of GPUI and the text stack render slowly. Optimize them while
 # the workspace's own crates stay quick, debuggable debug builds.
 [profile.dev.package]
-gpui-pre = { opt-level = 3 }
+gpui = { opt-level = 3 }
 gpui-component = { opt-level = 3 }
 gpui-kit = { opt-level = 3 }
 gpui-kit-assets = { opt-level = 3 }
 gpui-pre-macros = { opt-level = 3 }
-gpui-pre-platform = { opt-level = 3 }
-rustybuzz = { opt-level = 3 }
+gpui_platform = { opt-level = 3 }
 taffy = { opt-level = 3 }
 ttf-parser = { opt-level = 3 }
 
@@ -47,9 +46,11 @@ ttf-parser = { opt-level = 3 }
 [profile.dev.package."*"]
 debug = "line-tables-only"
 
-# GPUI's Windows layer with Shuttercrab's fixes, among them graphics memory
-# kept after windows close (vendor/gpui-pre-windows/SHUTTERCRAB.md). Remove
-# once upstream has them. crates/shuttercrab/tests/vendored_gpui.rs fails if
-# GPUI moves past the copy and this patch goes unused.
+# GPUI's Windows layer and its Direct3D renderer with Shuttercrab's fixes,
+# among them graphics memory kept after windows close
+# (vendor/gpui_platform_windows/SHUTTERCRAB.md). Remove once upstream has
+# them. crates/shuttercrab/tests/vendored_gpui.rs fails if GPUI moves past
+# the copies and these patches go unused.
 [patch.crates-io]
-gpui-pre-windows = { path = "vendor/gpui-pre-windows" }
+gpui_platform_windows = { path = "vendor/gpui_platform_windows" }
+gpui_renderer_d3d11 = { path = "vendor/gpui_renderer_d3d11" }

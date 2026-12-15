@@ -121,51 +121,53 @@ fn open_window(state: &Rc<State>, page: Page, mut content: Option<Content>, cx: 
             Page::Home => main_window::HOME_SIZE,
             _ => main_window::SETTINGS_SIZE,
         };
-        let opened = cx.update(|cx| {
-            let options = WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size, cx))),
-                titlebar: Some(TitlebarOptions {
-                    title: Some("Shuttercrab".into()),
+        let opened = cx
+            .update(|cx| {
+                let options = WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size, cx))),
+                    titlebar: Some(TitlebarOptions {
+                        title: Some("Shuttercrab".into()),
+                        ..Default::default()
+                    }),
+                    focus: true,
+                    show: true,
+                    kind: WindowKind::Normal,
+                    // No narrower than the narrow toolbar, so nothing is cut off.
+                    window_min_size: Some(main_window::MIN_SIZE),
+                    // The taskbar's icon where the executable carries none
+                    // (X11; Windows reads the embedded one), and the class that
+                    // ties the window to Shuttercrab's launcher entry.
+                    icon: cfg!(target_os = "linux").then(window_icon),
+                    app_id: cfg!(target_os = "linux").then(|| launcher::APP_ID.to_string()),
                     ..Default::default()
-                }),
-                focus: true,
-                show: true,
-                kind: WindowKind::Normal,
-                // No narrower than the narrow toolbar, so nothing is cut off.
-                window_min_size: Some(main_window::MIN_SIZE),
-                // The taskbar's icon where the executable carries none
-                // (X11; Windows reads the embedded one), and the class that
-                // ties the window to Shuttercrab's launcher entry.
-                icon: cfg!(target_os = "linux").then(window_icon),
-                app_id: cfg!(target_os = "linux").then(|| launcher::APP_ID.to_string()),
-                ..Default::default()
-            };
-            cx.open_window(options, move |window, cx| {
-                main_window::apply_theme(window, cx);
-                // The title bar's close button: re-register the hotkeys
-                // (closing while a new one is being typed must not leave them
-                // paused), and close; Shuttercrab stays in the tray. Without
-                // a tray nothing would be left to reach it by, so it quits.
-                // GPUI's own close logs errors as the window goes.
-                window.on_window_should_close(cx, move |window, cx| {
-                    drop(resume());
-                    closing.main_window.replace(None);
-                    popup::close_window(window, cx);
-                    if !os().tray {
-                        let state = closing.clone();
-                        cx.spawn(async move |cx| quit(&state, cx).await).detach();
-                    }
-                    false
-                });
-                let view = cx.new(|cx| {
-                    let mut view = MainWindow::new(hooks, window, cx);
-                    show_content(&mut view, page, content, window, cx);
-                    view
-                });
-                slot.replace(Some(view.clone()));
-                cx.new(|cx| Root::new(view, window, cx))
+                };
+                cx.open_window(options, move |window, cx| {
+                    main_window::apply_theme(window, cx);
+                    // The title bar's close button: re-register the hotkeys
+                    // (closing while a new one is being typed must not leave them
+                    // paused), and close; Shuttercrab stays in the tray. Without
+                    // a tray nothing would be left to reach it by, so it quits.
+                    // GPUI's own close logs errors as the window goes.
+                    window.on_window_should_close(cx, move |window, cx| {
+                        drop(resume());
+                        closing.main_window.replace(None);
+                        popup::close_window(window, cx);
+                        if !os().tray {
+                            let state = closing.clone();
+                            cx.spawn(async move |cx| quit(&state, cx).await).detach();
+                        }
+                        false
+                    });
+                    let view = cx.new(|cx| {
+                        let mut view = MainWindow::new(hooks, window, cx);
+                        show_content(&mut view, page, content, window, cx);
+                        view
+                    });
+                    slot.replace(Some(view.clone()));
+                    cx.new(|cx| Root::new(view, window, cx))
+                })
             })
-        });
+            .await;
         match opened.map(|window| (window, out.borrow_mut().take())) {
             Ok((window, Some(view))) => {
                 log::info!("main window opened");

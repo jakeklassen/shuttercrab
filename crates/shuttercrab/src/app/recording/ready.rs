@@ -113,7 +113,7 @@ pub(in crate::app) async fn ready(
         let settings = state.settings.borrow();
         (record_keys(&settings), sound(&settings))
     };
-    let opened = open_controls(info, region, clock, (keys, sound, microphones), stream, cx);
+    let opened = open_controls(info, region, clock, (keys, sound, microphones), stream, cx).await;
     let Some((controls, mut requests)) = opened else {
         return ControlFlow::Continue(None);
     };
@@ -220,7 +220,8 @@ async fn choose_microphone(
     let rect = PhysicalRect::new(x, y, w as u32, h as u32);
     let opened = popup::open(info, rect, Activation::Take, cx, move |window, cx| {
         cx.new(|cx| ChoiceMenu::new(choices, chosen, window, cx))
-    });
+    })
+    .await;
     let (popup, mut events) = match opened {
         Ok(opened) => opened,
         Err(e) => {
