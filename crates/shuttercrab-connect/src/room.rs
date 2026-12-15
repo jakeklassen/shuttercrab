@@ -7,7 +7,10 @@ use futures_util::{SinkExt, StreamExt};
 use serde::{Deserialize, Serialize};
 use std::{
     net::SocketAddr,
-    sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel},
+    sync::{
+        Arc,
+        mpsc::{Receiver, RecvTimeoutError, Sender, channel},
+    },
     time::{Duration, Instant},
 };
 use tokio::{
@@ -15,7 +18,7 @@ use tokio::{
     sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel},
 };
 use tokio_tungstenite::{
-    MaybeTlsStream, WebSocketStream,
+    Connector, MaybeTlsStream, WebSocketStream,
     tungstenite::{
         Message, client::IntoClientRequest, handshake::client::Request, http::HeaderValue,
     },
@@ -188,12 +191,26 @@ async fn connect(request: Request, timeout: Duration) -> Result<Socket> {
         (None, Some(e)) => return Err(e),
         (None, None) => bail!("{host} has no address"),
     };
-    let (socket, _) =
-        tokio::time::timeout(timeout, tokio_tungstenite::client_async_tls(request, tcp))
-            .await
-            .map_err(|_| anyhow!("the meeting point did not answer"))?
-            .map_err(|e| anyhow!("{e}"))?;
+    let (socket, _) = tokio::time::timeout(
+        timeout,
+        tokio_tungstenite::client_async_tls_with_config(request, tcp, None, Some(tls()?)),
+    )
+    .await
+    .map_err(|_| anyhow!("the meeting point did not answer"))?
+    .map_err(|e| anyhow!("{e}"))?;
     Ok(socket)
+}
+
+/// The TLS for a `wss` meeting point: the connection's, trusting the
+/// certificate authorities webpki-roots carries. Unused for `ws`.
+fn tls() -> Result<Connector> {
+    let mut roots = rustls::RootCertStore::empty();
+    roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+    let config = rustls::ClientConfig::builder_with_provider(crate::quic::provider())
+        .with_safe_default_protocol_versions()?
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+    Ok(Connector::Rustls(Arc::new(config)))
 }
 
 /// Send `message`, giving up after [`CONNECT_TIMEOUT`].

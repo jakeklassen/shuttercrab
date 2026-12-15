@@ -12,7 +12,7 @@ use quinn::{
 use rustls::{
     DigitallySignedStruct, SignatureScheme,
     client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier},
-    crypto::{CryptoProvider, ring},
+    crypto::{CryptoProvider, aws_lc_rs},
     pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer, ServerName, UnixTime},
 };
 use sha2::{Digest, Sha256};
@@ -42,8 +42,11 @@ impl Identity {
     }
 }
 
-fn provider() -> Arc<CryptoProvider> {
-    Arc::new(ring::default_provider())
+/// The TLS both the connection and the room use: aws-lc-rs, which prefers
+/// post-quantum key exchange. Named here rather than left to rustls, which
+/// cannot choose for the process when GPUI's HTTP client builds in ring too.
+pub(crate) fn provider() -> Arc<CryptoProvider> {
+    Arc::new(aws_lc_rs::default_provider())
 }
 
 /// Kept alive through quiet moments, and given up on once nothing has
@@ -202,4 +205,51 @@ pub async fn check_token(connection: &quinn::Connection, token: &[u8; 16]) -> Re
         bail!("a viewer without the link's token was turned away");
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use quinn::Runtime;
+    use rustls::NamedGroup;
+
+    fn socket() -> Arc<dyn AsyncUdpSocket> {
+        let socket = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        TokioRuntime.wrap_udp_socket(socket).unwrap()
+    }
+
+    #[test]
+    fn the_key_exchange_tried_first_is_post_quantum() {
+        assert_eq!(provider().kx_groups[0].name(), NamedGroup::X25519MLKEM768);
+    }
+
+    /// A handshake on this machine rather than through the relay: the
+    /// pinned certificate is accepted, and the token goes across.
+    #[tokio::test]
+    async fn a_viewer_with_the_fingerprint_connects_and_shows_the_token() {
+        let identity = Identity::new().unwrap();
+        let streaming = server(socket(), &identity).unwrap();
+        let at = streaming.local_addr().unwrap();
+        let viewer = client(socket(), identity.fingerprint).unwrap();
+        let token = [7; 16];
+        let accepting = tokio::spawn(async move {
+            let connection = streaming.accept().await.unwrap().await.unwrap();
+            check_token(&connection, &token).await
+        });
+        let connection = connect(&viewer, at).await.unwrap();
+        show_token(&connection, &token).await.unwrap();
+        accepting.await.unwrap().unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_certificate_without_the_fingerprint_is_refused() {
+        let identity = Identity::new().unwrap();
+        let streaming = server(socket(), &identity).unwrap();
+        let at = streaming.local_addr().unwrap();
+        let viewer = client(socket(), [0; 32]).unwrap();
+        tokio::spawn(async move {
+            let _ = streaming.accept().await.unwrap().await;
+        });
+        assert!(connect(&viewer, at).await.is_err());
+    }
 }
