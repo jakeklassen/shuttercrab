@@ -59,42 +59,57 @@ within the first 20 windows, then no further growth.
 
 ## Proposed fix
 
-When a renderer is dropped, release its window-sized resources first, then
-clear the shared device context and trim the device. `ClearState` also
-resets the rasterizer state that each renderer sets once when created
-(`set_rasterizer_state`), so it is restored for the windows that remain
-open:
+A moment after a window closes, clear the shared device context and trim
+the device. Trimming at once, in `D3D11Renderer`'s `Drop`, gives nothing
+back on 0.3.0: graphics memory a few seconds after closing the window stayed
+at 121 MB (39 MB idle), against 49 MB with the trim 250 ms later. Until the
+GPU and DirectComposition are done with the window's last frames, its swap
+chain's memory isn't free to give back.
+
+`ClearState` also resets the rasterizer state that each renderer sets once
+when created (`set_rasterizer_state`), so it is restored for the windows
+that remain open:
 
 ```rust
-impl Drop for D3D11Renderer {
-    fn drop(&mut self) {
-        self.resources.take();
-        self.direct_composition.take();
-        if let Some(devices) = &self.devices {
-            trim_graphics_memory(&devices.device, &devices.device_context);
+// gpui_renderer_d3d11
+impl D3D11Session {
+    pub fn trim_graphics_memory(&self) {
+        let (device, device_context) = (&self.devices.device, &self.devices.device_context);
+        unsafe {
+            // Trim releases only memory not bound to the pipeline.
+            device_context.ClearState();
+            device_context.Flush();
         }
-        // ... existing debug report ...
+        // ClearState also reset the rasterizer state that renderers set only
+        // once, when created; windows still open rely on it.
+        set_rasterizer_state(device, device_context).log_err();
+        if let Ok(dxgi) = device.cast::<IDXGIDevice3>() {
+            unsafe { dxgi.Trim() };
+        }
     }
 }
 
-fn trim_graphics_memory(device: &ID3D11Device, device_context: &ID3D11DeviceContext) {
+// gpui_platform_windows, WindowsPlatformInner
+pub(crate) fn unregister_window(&self, hwnd: HWND) {
+    // ... existing removal ...
+    // (Re)start the wait; windows closing together share one trim.
     unsafe {
-        // Trim releases only memory not bound to the pipeline.
-        device_context.ClearState();
-        device_context.Flush();
+        SetTimer(Some(self.dispatcher.platform_window_handle.as_raw()), TRIM_TIMER_ID, 250, None)
+    };
+}
+
+// in handle_msg
+WM_TIMER if wparam.0 == TRIM_TIMER_ID => {
+    unsafe { KillTimer(Some(handle), TRIM_TIMER_ID) }.log_err();
+    if let Some(graphics) = self.state.graphics.borrow().as_ref() {
+        graphics.trim_graphics_memory();
     }
-    // ClearState also reset the rasterizer state that renderers set only
-    // once, when created; windows still open rely on it.
-    set_rasterizer_state(device, device_context).log_err();
-    if let Ok(dxgi) = device.cast::<IDXGIDevice3>() {
-        unsafe { dxgi.Trim() };
-    }
+    Some(0)
 }
 ```
-
 ## Notes
 
-- Trimming costs little, and happens only when a window closes.
+- Trimming costs little, and happens only after windows close.
 - An alternative worth considering: move the rasterizer state into the
   per-frame setup (`pre_draw`), so a `ClearState` anywhere cannot break
   other windows.

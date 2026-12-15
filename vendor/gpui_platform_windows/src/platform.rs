@@ -53,6 +53,14 @@ impl TrackedWindow {
     }
 }
 
+/// Shuttercrab: the platform window's timer that trims graphics memory after windows close.
+#[cfg(feature = "d3d11")]
+const TRIM_TIMER_ID: usize = 0x5348_5452;
+/// Shuttercrab: how long after a window closes to trim. Until the GPU is done with the window's
+/// last frames, its swap chain's memory isn't free to give back.
+#[cfg(feature = "d3d11")]
+const TRIM_DELAY_MS: u32 = 250;
+
 pub struct WindowsPlatform {
     inner: Rc<WindowsPlatformInner>,
     raw_window_handles: Arc<RwLock<SmallVec<[TrackedWindow; 4]>>>,
@@ -1341,6 +1349,8 @@ impl WindowsPlatformInner {
             WM_GPUI_FORCE_UPDATE_WINDOW | WM_GPUI_GPU_DEVICE_LOST => {
                 self.handle_gpui_events(msg, wparam, lparam)
             }
+            #[cfg(feature = "d3d11")]
+            WM_TIMER if wparam.0 == TRIM_TIMER_ID => self.handle_trim_timer(handle),
             WM_POWERBROADCAST => self.handle_power_broadcast(wparam, lparam),
             WM_DISPLAYCHANGE => self.handle_display_change(handle),
             WM_QUERYENDSESSION => Some(1),
@@ -1420,6 +1430,28 @@ impl WindowsPlatformInner {
         if let Some(windows) = self.raw_window_handles.upgrade() {
             windows.write().retain(|window| window.as_raw() != hwnd);
         }
+        // Shuttercrab: trim the graphics memory the window used once it's gone. Called again as
+        // the window is destroyed, which restarts the wait; windows closing together share one
+        // trim.
+        #[cfg(feature = "d3d11")]
+        unsafe {
+            SetTimer(
+                Some(self.dispatcher.platform_window_handle.as_raw()),
+                TRIM_TIMER_ID,
+                TRIM_DELAY_MS,
+                None,
+            )
+        };
+    }
+
+    /// Shuttercrab: see `unregister_window`.
+    #[cfg(feature = "d3d11")]
+    fn handle_trim_timer(&self, handle: HWND) -> Option<isize> {
+        unsafe { KillTimer(Some(handle), TRIM_TIMER_ID) }.log_err();
+        if let Some(graphics) = self.state.graphics.borrow().as_ref() {
+            graphics.trim_graphics_memory();
+        }
+        Some(0)
     }
 
     #[inline]

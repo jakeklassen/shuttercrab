@@ -1375,13 +1375,6 @@ impl OpaqueQuadPipeline {
 
 impl Drop for D3D11Renderer {
     fn drop(&mut self) {
-        // Shuttercrab: release the window-sized render targets now, then give their
-        // memory back (SHUTTERCRAB.md, "Trim after a window closes").
-        self.resources.take();
-        self.direct_composition.take();
-        if let Some(devices) = &self.devices {
-            trim_graphics_memory(&devices.device, &devices.device_context);
-        }
         #[cfg(debug_assertions)]
         if let Some(devices) = &self.devices {
             report_live_objects(&devices.device).ok();
@@ -1389,11 +1382,11 @@ impl Drop for D3D11Renderer {
     }
 }
 
-/// Shuttercrab: give back the graphics memory a closed window used. Its render
-/// targets (swap chain and depth buffer, all window-sized) are released with it,
-/// but the driver keeps their memory for reuse until the device is trimmed: a
-/// closed full-screen 4K window otherwise leaves about 100 MB behind.
-fn trim_graphics_memory(device: &ID3D11Device, device_context: &ID3D11DeviceContext) {
+/// Shuttercrab: give back the graphics memory closed windows used. Their render
+/// targets (swap chain and depth buffer, all window-sized) are released with
+/// them, but the driver keeps their memory for reuse until the device is
+/// trimmed: a closed full-screen 4K window otherwise leaves about 100 MB behind.
+pub(crate) fn trim_graphics_memory(device: &ID3D11Device, device_context: &ID3D11DeviceContext) {
     unsafe {
         // Trim releases only memory not bound to the pipeline.
         device_context.ClearState();
