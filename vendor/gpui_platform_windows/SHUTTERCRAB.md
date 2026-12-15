@@ -38,11 +38,20 @@ monitors went from about 770 MB private to about 300–340 MB
 
 ## Trimming after a window closes
 
-`gpui_renderer_d3d11/src/directx_renderer.rs`: when a window's renderer is
-dropped, it releases the window-sized render targets (swap chain, depth
-buffer), then `trim_graphics_memory` clears the device context's state,
-restores the rasterizer state renderers set once at creation, and calls
-`IDXGIDevice3::Trim`.
+`gpui_platform_windows/src/platform.rs`: when a window unregisters (as it
+closes, and again as it is destroyed), `unregister_window` (re)starts a
+250 ms timer on the platform window; when it fires, `handle_trim_timer`
+calls the session's `trim_graphics_memory` (`gpui_renderer_d3d11/src/shuttercrab.rs`).
+That (`directx_renderer.rs`) clears the device context's state, restores
+the rasterizer state renderers set once at creation, and calls
+`IDXGIDevice3::Trim`. Windows closing together share one trim.
+
+Why the wait: trimming as the renderer is dropped, as Shuttercrab did on
+GPUI Kit's snapshots, gives nothing back on GPUI 0.3.0. Measured after each
+screenshot there, graphics memory stayed at 121 MB (39 MB idle); with the
+trim 250 ms later it is 49 MB, as before. Until the GPU and DirectComposition
+are done with a closed window's last frames, its swap chain's memory isn't
+free to give back.
 
 Why: every GPUI window has window-sized render targets. When a window
 closes they are released, but the graphics driver keeps their memory for

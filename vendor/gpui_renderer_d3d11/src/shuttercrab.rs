@@ -1,6 +1,7 @@
-//! Shuttercrab's additions to the renderer, for recovering after a GPU driver
-//! update (`vendor/gpui_platform_windows/SHUTTERCRAB.md`). Kept apart from
-//! upstream's files so that updating them stays a plain copy.
+//! Shuttercrab's additions to the renderer, for trimming after windows close
+//! and recovering after a GPU driver update
+//! (`vendor/gpui_platform_windows/SHUTTERCRAB.md`). Kept apart from
+//! upstream's files so that updating them stays as close to a copy as can be.
 
 use std::sync::{
     Arc,
@@ -20,13 +21,24 @@ use windows::Win32::{
             Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SAMPLE_DESC},
         },
     },
-    System::Threading::{CreateEventW, INFINITE, SetEvent, WaitForSingleObject},
+    System::Threading::{CreateEventW, INFINITE, WaitForSingleObject},
 };
 
 use crate::D3D11Session;
 use crate::directx_devices::{DirectXDevices, try_to_recover_from_device_lost};
 
 impl D3D11Session {
+    /// Give back the graphics memory of windows closed since the last call
+    /// (`SHUTTERCRAB.md`, "Trimming after a window closes"). Call it once
+    /// they have been gone a moment: until the GPU is done with their last
+    /// frames, their swap chains' memory isn't free to give back.
+    pub fn trim_graphics_memory(&self) {
+        crate::directx_renderer::trim_graphics_memory(
+            &self.devices.device,
+            &self.devices.device_context,
+        );
+    }
+
     /// The flag that has the device monitor recreate the devices at its next
     /// check. Shared by every snapshot of the session, recovered ones too.
     pub fn invalidation(&self) -> Arc<AtomicBool> {
@@ -126,7 +138,7 @@ pub fn watch_adapter_changes(changed: impl Fn() + Send + 'static) -> Result<()> 
             std::thread::sleep(std::time::Duration::from_millis(delay));
             log::info!("test: reporting a graphics adapter change");
             let event = HANDLE(raw_event as *mut std::ffi::c_void);
-            unsafe { SetEvent(event) }.log_err();
+            unsafe { windows::Win32::System::Threading::SetEvent(event) }.log_err();
         });
     }
     std::thread::Builder::new()
