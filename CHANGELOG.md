@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.44](https://github.com/jakeklassen/shuttercrab/compare/v0.1.43...v0.1.44) - 2026-12-15
+
+### Fixed
+
+- *(deps)* update resvg to 0.51, and compatible updates
+- *(deps)* update windows-rs to 0.101
+
 ## [0.1.43](https://github.com/jakeklassen/shuttercrab/compare/v0.1.42...v0.1.43) - 2026-12-15
 
 ### Added
