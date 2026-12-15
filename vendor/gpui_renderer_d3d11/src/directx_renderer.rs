@@ -55,7 +55,7 @@ use windows::{
                 },
                 DXGI_ADAPTER_FLAG_SOFTWARE, DXGI_PRESENT, DXGI_SCALING_NONE, DXGI_SCALING_STRETCH,
                 DXGI_SWAP_CHAIN_DESC1, DXGI_SWAP_CHAIN_FLAG, DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL,
-                DXGI_USAGE_RENDER_TARGET_OUTPUT, IDXGIAdapter1, IDXGIDevice, IDXGIFactory6,
+                DXGI_USAGE_RENDER_TARGET_OUTPUT, IDXGIAdapter1, IDXGIDevice, IDXGIDevice3, IDXGIFactory6,
                 IDXGISwapChain1,
             },
         },
@@ -1375,10 +1375,35 @@ impl OpaqueQuadPipeline {
 
 impl Drop for D3D11Renderer {
     fn drop(&mut self) {
+        // Shuttercrab: release the window-sized render targets now, then give their
+        // memory back (SHUTTERCRAB.md, "Trim after a window closes").
+        self.resources.take();
+        self.direct_composition.take();
+        if let Some(devices) = &self.devices {
+            trim_graphics_memory(&devices.device, &devices.device_context);
+        }
         #[cfg(debug_assertions)]
         if let Some(devices) = &self.devices {
             report_live_objects(&devices.device).ok();
         }
+    }
+}
+
+/// Shuttercrab: give back the graphics memory a closed window used. Its render
+/// targets (swap chain and depth buffer, all window-sized) are released with it,
+/// but the driver keeps their memory for reuse until the device is trimmed: a
+/// closed full-screen 4K window otherwise leaves about 100 MB behind.
+fn trim_graphics_memory(device: &ID3D11Device, device_context: &ID3D11DeviceContext) {
+    unsafe {
+        // Trim releases only memory not bound to the pipeline.
+        device_context.ClearState();
+        device_context.Flush();
+    }
+    // ClearState also reset the rasterizer state that renderers set only once,
+    // when created; windows still open rely on it.
+    set_rasterizer_state(device, device_context).log_err();
+    if let Ok(dxgi) = device.cast::<IDXGIDevice3>() {
+        unsafe { dxgi.Trim() };
     }
 }
 
@@ -1765,7 +1790,10 @@ fn report_live_objects(device: &ID3D11Device) -> Result<()> {
     Ok(())
 }
 
-const BUFFER_COUNT: usize = 3;
+// Shuttercrab: two, the least a flip-model swap chain allows. Each buffer is the
+// window's full size (33 MB for a full-screen 4K window), and two keep up with
+// everything Shuttercrab draws.
+const BUFFER_COUNT: usize = 2;
 
 pub(crate) mod shader_resources {
     use anyhow::Result;

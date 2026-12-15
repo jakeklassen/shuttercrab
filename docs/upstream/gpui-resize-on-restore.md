@@ -1,6 +1,6 @@
-# Draft issue for longbridge/gpui-kit: a window restored at a new size is drawn at the old one (Windows)
+# Draft issue for zed-industries/gpui: a window restored at a new size is drawn at the old one (Windows)
 
-Not filed yet. Shuttercrab carries the fix in `vendor/gpui-pre-windows`
+Not filed yet. Shuttercrab carries the fix in `vendor/gpui_platform_windows`
 (see its `SHUTTERCRAB.md`).
 
 ---
@@ -10,7 +10,7 @@ of it see-through (renderer not resized on restore)
 
 ## Summary
 
-`handle_size_msg` in `src/events.rs` skips the renderer when a minimized
+`handle_size_msg` in `gpui_platform_windows/src/events.rs` skips the renderer when a minimized
 window is restored (`should_resize_renderer` is false whenever
 `restore_from_minimized` was set), but still reports the new size to the
 window. If the window comes back at another size than it was minimized at,
@@ -20,7 +20,7 @@ it.
 
 The comment there says the swap chain is recreated on restore "via
 `update_drawable_size_even_if_unchanged`", but no such function exists in
-`gpui-pre-windows`, and nothing else resizes the renderer.
+`gpui_platform_windows`, and nothing else resizes the renderer.
 
 A second, smaller problem in the same function: each `SIZE_MINIMIZED` does
 `restore_from_minimized.set(request_frame.take())`. If a minimized window
@@ -31,7 +31,9 @@ restored and never draws again.
 
 ## Environment
 
-- gpui-kit 0.8.1 / gpui-pre-windows 0.3.10, and unchanged in 0.9.0 / 0.3.11 and 0.9.1 / 0.3.12 and 0.11.0 / 0.3.14.
+- GPUI 0.3.0 (`gpui_platform_windows`), through GPUI Kit 1.0.0. Seen first in
+  GPUI Kit's snapshots of GPUI (`gpui-pre-windows` 0.3.10 to 0.3.14), which
+  had the same code.
 - Windows 11 (build 26300), two 3840×2160 HDR monitors.
 
 ## Reproduction
@@ -50,7 +52,7 @@ while minimized there is not known.
 
 ## Proposed fix
 
-`DirectXRenderer::resize` already returns early when the size is unchanged,
+`D3D11Renderer::resize` already returns early when the size is unchanged,
 so the renderer can be resized on every `WM_SIZE` but a minimize, and only
 an actual callback is kept on minimize:
 
@@ -90,5 +92,3 @@ parameter; its other caller (`handle_dpi_changed_msg`) already passes
 
 - Tested with the steps above: without the change the bottom of the window
   was see-through; with it the whole window drew.
-- Zed's own GPUI has the same code in `handle_size_msg`; not checked
-  whether it behaves the same there.
