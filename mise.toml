@@ -1,9 +1,9 @@
 [tools]
 rust = { version = "1.100.1", components = "clippy,rustfmt" }
 # Builds libopus, for a live stream's sound, on Windows.
-cmake = "4.4.0"
+cmake = "4.5.1"
 # Checks the dependencies against deny.toml.
-cargo-deny = "0.20.2"
+cargo-deny = "0.22.3"
 
 # Formatting, Clippy, the docs and the tests, as CI runs them, after
 # trimming target/. Skips the one test that would signal the Shuttercrab
