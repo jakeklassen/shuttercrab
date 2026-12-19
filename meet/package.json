@@ -10,12 +10,12 @@
     "test": "vitest run"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "^5.20261208.1",
-    "cf": "1.1.0",
-    "typescript": "^7.0.2",
+    "@cloudflare/workers-types": "^5.20261217.1",
+    "cf": "1.2.0",
+    "typescript": "^7.1.2",
     "valibot": "^1.6.0",
-    "vite": "^8.4.2",
+    "vite": "^8.4.4",
     "vitest": "^5.1.2",
-    "void": "^1.14.0"
+    "void": "^1.18.1"
   }
 }
