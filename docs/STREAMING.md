@@ -123,12 +123,20 @@ upload it again. Nobody else's key changes.
 (Get-Content meet\.env | Where-Object { $_ -match '^HOST_KEY=' }) -replace '^HOST_KEY=', '' | pnpm -C meet exec void secret put HOST_KEY
 ```
 
-**Deploy a change to the Worker's code:**
+**Deploy a change to the Worker.** Merging never deploys it. Run this from
+`meet/`, so that mise uses the Node and pnpm pinned there, and when nobody
+is streaming: a deploy can drop the apps' connections to their room, which
+ends their relay logins.
 
 ```powershell
-pnpm -C meet run check
-pnpm -C meet exec void deploy
+cd meet
+pnpm install
+pnpm run check
+pnpm test
+pnpm exec void deploy
 ```
+
+Then stream once and open the link, to see that it still connects.
 
 The Worker refuses a wrong key with exactly the words "Not the host key";
 the app recognises them (`NOT_THE_HOST_KEY` in `shuttercrab-connect`), so
